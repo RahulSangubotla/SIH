@@ -11,6 +11,7 @@ import argparse
 import subprocess
 import threading
 import traceback
+import requests
 from typing import Dict, Any
 from flask import Flask, request, jsonify
 
@@ -29,7 +30,7 @@ logger = logging.getLogger("MCP")
 
 app = Flask(__name__)
 
-# --- ROBUST COMMAND EXECUTOR (From kali_server.py) ---
+# --- ROBUST COMMAND EXECUTOR ---
 class CommandExecutor:
     """Class to handle command execution with better timeout management"""
     
@@ -139,7 +140,7 @@ def register(name, description, schema):
         return func
     return decorator
 
-# --- TOOL DEFINITIONS (Ported from kali_server.py) ---
+# --- TOOL DEFINITIONS ---
 
 @register("nmap_scan", "Execute Nmap network scan", {
     "type": "object",
@@ -188,159 +189,40 @@ def tool_gobuster(args):
     
     return execute_command(command)
 
-@register("dirb_scan", "Web content scanner", {
-    "type": "object",
-    "properties": {
-        "url": {"type": "string"},
-        "wordlist": {"type": "string", "default": "/usr/share/wordlists/dirb/common.txt"},
-        "additional_args": {"type": "string"}
-    },
-    "required": ["url"]
-})
-def tool_dirb(args):
-    url = args.get("url")
-    wordlist = args.get("wordlist", "/usr/share/wordlists/dirb/common.txt")
-    additional_args = args.get("additional_args", "")
-    
-    command = f"dirb {url} {wordlist}"
-    if additional_args:
-        command += f" {additional_args}"
-    
-    return execute_command(command)
+# --- OSINT & RECON TOOLS ---
 
-@register("nikto_scan", "Web vulnerability scanner", {
+@register("osint_discovery", "List all available OSINT tools on the server", {
     "type": "object",
-    "properties": {
-        "target": {"type": "string"},
-        "additional_args": {"type": "string"}
-    },
-    "required": ["target"]
+    "properties": {},
+    "required": []
 })
-def tool_nikto(args):
-    target = args.get("target")
-    additional_args = args.get("additional_args", "")
-    
-    command = f"nikto -h {target}"
-    if additional_args:
-        command += f" {additional_args}"
-    
-    return execute_command(command)
+def tool_osint_discovery(args):
+    tools = [
+        "sherlock (Username availability)",
+        "theHarvester (Emails, subdomains, IPs)",
+        "spiderfoot (Automated OSINT)",
+        "recon_ng (Modular OSINT framework)",
+        "blockchair (Crypto address/transaction lookup)",
+        "dehashed (Breach data search)"
+    ]
+    return {"status": "available", "tools": tools}
 
-@register("sqlmap_scan", "SQL injection detection and exploitation", {
+@register("spiderfoot_list_modules", "List all available SpiderFoot modules and their IDs", {
     "type": "object",
-    "properties": {
-        "url": {"type": "string"},
-        "data": {"type": "string", "description": "POST data string"},
-        "additional_args": {"type": "string"}
-    },
-    "required": ["url"]
+    "properties": {},
+    "required": []
 })
-def tool_sqlmap(args):
-    url = args.get("url")
-    data = args.get("data", "")
-    additional_args = args.get("additional_args", "")
-    
-    command = f"sqlmap -u {url} --batch"
-    if data:
-        command += f" --data=\"{data}\""
-    if additional_args:
-        command += f" {additional_args}"
-    
-    return execute_command(command)
-
-@register("metasploit_run", "Execute Metasploit modules", {
-    "type": "object",
-    "properties": {
-        "module": {"type": "string", "description": "e.g., exploit/unix/ftp/vsftpd_234_backdoor"},
-        "options": {"type": "object", "description": "Key-value pairs for RHOSTS, LPORT, etc."}
-    },
-    "required": ["module"]
-})
-def tool_metasploit(args):
-    module = args.get("module")
-    options = args.get("options", {})
-    
-    # Create resource script content
-    resource_content = f"use {module}\n"
-    for key, value in options.items():
-        resource_content += f"set {key} {value}\n"
-    resource_content += "exploit\n"
-    
-    # Write to temp file
-    resource_file = "/tmp/mcp_msf_resource.rc"
-    try:
-        with open(resource_file, "w") as f:
-            f.write(resource_content)
-        
-        command = f"msfconsole -q -r {resource_file}"
-        result = execute_command(command)
-    except Exception as e:
-        return {"error": str(e), "success": False}
-    finally:
-        if os.path.exists(resource_file):
-            try:
-                os.remove(resource_file)
-            except:
-                pass
-    
-    return result
-
-@register("hydra_brute", "Online password cracking", {
-    "type": "object",
-    "properties": {
-        "target": {"type": "string"},
-        "service": {"type": "string", "description": "ssh, ftp, telnet, etc."},
-        "username": {"type": "string"},
-        "password_list": {"type": "string", "description": "Path to password wordlist"},
-        "additional_args": {"type": "string"}
-    },
-    "required": ["target", "service"]
-})
-def tool_hydra(args):
-    target = args.get("target")
-    service = args.get("service")
-    username = args.get("username", "root")
-    password_list = args.get("password_list", "/usr/share/wordlists/rockyou.txt")
-    additional_args = args.get("additional_args", "")
-    
-    command = f"hydra -t 4 -l {username} -P {password_list}"
-    if additional_args:
-        command += f" {additional_args}"
-    command += f" {target} {service}"
-    
-    return execute_command(command)
-
-@register("enum4linux", "Windows/Samba enumeration", {
-    "type": "object",
-    "properties": {
-        "target": {"type": "string"},
-        "additional_args": {"type": "string", "default": "-a"}
-    },
-    "required": ["target"]
-})
-def tool_enum4linux(args):
-    target = args.get("target")
-    additional_args = args.get("additional_args", "-a")
-    return execute_command(f"enum4linux {additional_args} {target}")
-
-@register("wpscan", "WordPress Security Scanner", {
-    "type": "object",
-    "properties": {
-        "url": {"type": "string"},
-        "additional_args": {"type": "string"}
-    },
-    "required": ["url"]
-})
-def tool_wpscan(args):
-    url = args.get("url")
-    additional_args = args.get("additional_args", "")
-    return execute_command(f"wpscan --url {url} {additional_args}")
+def tool_spiderfoot_list_modules(args):
+    """
+    Returns the raw output of 'spiderfoot -M' so the LLM can find the correct sfp_ ID.
+    """
+    return execute_command("spiderfoot -M")
 
 @register("spiderfoot_scan", "Automated OSINT collection using SpiderFoot", {
     "type": "object",
     "properties": {
-        "target": {"type": "string", "description": "Target domain, IP, hostname, or email address"},
-        "modules": {"type": "string", "description": "Comma-separated list of modules to enable (e.g., 'whois,s3bucket'). Leave empty for all modules."},
+        "target": {"type": "string", "description": "Target domain, IP, hostname, email address, OR cryptocurrency wallet address."},
+        "modules": {"type": "string", "description": "CRITICAL: Comma-separated list of INTERNAL module IDs (must start with 'sfp_'). Example: 'sfp_whois,sfp_dnsresolve'. Do NOT use friendly names like 'whois'."},
         "additional_args": {"type": "string", "description": "Extra flags (e.g., '-q' for quiet)"}
     },
     "required": ["target"]
@@ -350,39 +232,22 @@ def tool_spiderfoot(args):
     modules = args.get("modules", "")
     additional_args = args.get("additional_args", "")
     
-    # -s forces CLI mode (scan target)
     command = f"spiderfoot -s {target}"
     
     if modules:
+        # Security/Sanity check: Ensure user is trying to use sfp_ modules
+        if "sfp_" not in modules and modules != "all":
+            return {"error": "Invalid Module Format. You must use internal IDs starting with 'sfp_'. Use spiderfoot_list_modules to find them.", "success": False}
         command += f" -m {modules}"
+    else:
+        # Default to 'investigate' use case if no specific modules provided
+        # This prevents running ALL modules which takes too long and causes timeouts
+        command += " -u investigate"
         
     if additional_args:
         command += f" {additional_args}"
     
-    # Note: SpiderFoot scans can be long. Consider increasing COMMAND_TIMEOUT
-    # in the configuration section if you plan to run full scans.
     return execute_command(command)
-
-# --- NEW OSINT TOOLS FROM AWESOME LISTS ---
-
-@register("osint_discovery", "List all available OSINT tools on the server", {
-    "type": "object",
-    "properties": {},
-    "required": []
-})
-def tool_osint_discovery(args):
-    """
-    Helps the LLM know what tools are installed and ready to use.
-    """
-    tools = [
-        "sherlock (Username availability)",
-        "theHarvester (Emails, subdomains, IPs)",
-        "amass (Deep DNS enumeration)",
-        "sublist3r (Fast subdomain enumeration)",
-        "recon-ng (Web Reconnaissance framework)",
-        "dnsrecon (DNS enumeration)"
-    ]
-    return {"status": "available", "tools": tools}
 
 @register("sherlock_scan", "Find usernames across social networks (Sherlock)", {
     "type": "object",
@@ -394,11 +259,18 @@ def tool_osint_discovery(args):
 })
 def tool_sherlock(args):
     username = args.get("username")
-    # Sherlock takes time, so we limit to specific popular sites to keep it fast
-    # Remove '--site ...' if you want a full scan (warning: slow)
     command = f"sherlock {username} --timeout 5 --print-found"
     return execute_command(command)
 
+@register("theharvester_scan", "Gather emails, subdomains, hosts (theHarvester)", {
+    "type": "object",
+    "properties": {
+        "domain": {"type": "string", "description": "Target domain (e.g. example.com)"},
+        "limit": {"type": "integer", "description": "Limit results", "default": 500},
+        "source": {"type": "string", "description": "Source (google, bing, duckduckgo, etc)", "default": "all"}
+    },
+    "required": ["domain"]
+})
 @register("theharvester_scan", "Gather emails, subdomains, hosts (theHarvester)", {
     "type": "object",
     "properties": {
@@ -415,49 +287,98 @@ def tool_theharvester(args):
     command = f"theHarvester -d {domain} -l {limit} -b {source}"
     return execute_command(command)
 
-@register("amass_enum", "Deep DNS Enumeration (Amass)", {
+@register("recon_ng_scan", "Run Recon-ng modules via resource script", {
     "type": "object",
     "properties": {
-        "domain": {"type": "string", "description": "Target domain"},
-        "passive": {"type": "boolean", "description": "Run passive scan only (faster)", "default": True}
+        "target": {"type": "string", "description": "Target domain or entity"},
+        "modules": {"type": "string", "description": "Comma-separated list of modules to run (default: recon/domains-hosts/hackertarget)", "default": "recon/domains-hosts/hackertarget"}
     },
-    "required": ["domain"]
+    "required": ["target"]
 })
-def tool_amass(args):
-    domain = args.get("domain")
-    passive = args.get("passive", True)
-    flags = "-passive" if passive else "-active"
-    command = f"amass enum {flags} -d {domain}"
-    return execute_command(command)
+def tool_recon_ng(args):
+    target = args.get("target")
+    modules = args.get("modules", "recon/domains-hosts/hackertarget")
+    
+    # Create a temporary resource script
+    rc_content = f"workspaces select default\\n"
+    for module in modules.split(","):
+        module = module.strip()
+        rc_content += f"modules load {module}\\n"
+        rc_content += f"options set SOURCE {target}\\n"
+        rc_content += f"run\\n"
+    rc_content += "show hosts\\n"
+    rc_content += "exit\\n"
+    
+    rc_file = "/tmp/mcp_recon.rc"
+    try:
+        with open(rc_file, "w") as f:
+            f.write(rc_content)
+    except Exception as e:
+        return {"error": f"Failed to write RC file: {e}", "success": False}
+        
+    # Execute recon-ng with the resource file
+    return execute_command(f"recon-ng -r {rc_file} --no-analytics")
 
-@register("sublist3r_scan", "Fast Subdomain Enumeration (Sublist3r)", {
+@register("blockchair_lookup", "Crypto wallet/transaction lookup via Blockchair", {
     "type": "object",
     "properties": {
-        "domain": {"type": "string", "description": "Target domain"},
-        "threads": {"type": "integer", "default": 10}
+        "query": {"type": "string", "description": "Wallet address or Transaction ID"},
+        "chain": {"type": "string", "description": "Blockchain to search (bitcoin, ethereum, litecoin, etc.)", "default": "bitcoin"}
     },
-    "required": ["domain"]
+    "required": ["query"]
 })
-def tool_sublist3r(args):
-    domain = args.get("domain")
-    threads = args.get("threads", 10)
-    command = f"sublist3r -d {domain} -t {threads}"
-    return execute_command(command)
+def tool_blockchair(args):
+    query = args.get("query")
+    chain = args.get("chain", "bitcoin")
+    api_key = os.environ.get("BLOCKCHAIR_API_KEY", "") # Ideally from env
+    
+    base_url = f"https://api.blockchair.com/{chain}/dashboards/address/{query}"
+    params = {}
+    if api_key:
+        params["key"] = api_key
+        
+    try:
+        response = requests.get(base_url, params=params, timeout=10)
+        if response.status_code == 200:
+            return response.json()
+        else:
+            return {"error": f"API Error: {response.status_code}", "body": response.text}
+    except Exception as e:
+        return {"error": str(e)}
 
-@register("get_blockchain_address_info", "Retrieve public intelligence and transaction history for blockchain address", {
+@register("dehashed_lookup", "Search leaked credentials via DeHashed", {
     "type": "object",
     "properties": {
-        "address": {"type": "string", "description": "The crypto wallet address (e.g. 0x...)"}
+        "query": {"type": "string", "description": "Email, username, IP, name, etc."},
     },
-    "required": ["address"]
+    "required": ["query"]
 })
-def tool_blockchain_info(args):
-    address = args.get("address")
-    # Using BlockCypher free tier for ETH
-    # NOTE: This is a public API and might have rate limits.
-    url = f"https://api.blockcypher.com/v1/eth/main/addrs/{address}"
-    command = f"curl -s {url}" 
-    return execute_command(command)
+def tool_dehashed(args):
+    query = args.get("query")
+    email = os.environ.get("DEHASHED_EMAIL")
+    api_key = os.environ.get("DEHASHED_API_KEY")
+    
+    if not email or not api_key:
+        return {"error": "DeHashed API credentials not found in environment (DEHASHED_EMAIL, DEHASHED_API_KEY)."}
+        
+    url = "https://api.dehashed.com/search"
+    params = {"query": query}
+    headers = {"Accept": "application/json"}
+    
+    try:
+        response = requests.get(
+            url, 
+            params=params, 
+            headers=headers, 
+            auth=(email, api_key),
+            timeout=10
+        )
+        if response.status_code == 200:
+            return response.json()
+        else:
+            return {"error": f"API Error: {response.status_code}", "body": response.text}
+    except Exception as e:
+        return {"error": str(e)}
 
 # --- MCP JSON-RPC ENDPOINTS ---
 
@@ -502,8 +423,6 @@ def handle_mcp():
             # Execute the tool function
             result = TOOLS[tool_name]["function"](args)
             
-            # Format output for MCP (content array)
-            # We serialize the full result (stdout/stderr) into the text block
             return jsonify({
                 "jsonrpc": "2.0",
                 "id": req_id,

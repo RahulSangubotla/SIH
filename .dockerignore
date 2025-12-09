@@ -1,0 +1,14 @@
+# Ignore git history (can be huge)
+.git
+.gitignore
+
+# Ignore local python environments
+venv/
+__pycache__/
+*.pyc
+
+# Ignore OSINT data dumps (don't copy scan results into the image)
+data/
+*.log
+*.txt
+*.csv

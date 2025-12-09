@@ -1,0 +1,55 @@
+version: '3.8'
+
+services:
+  # --- Service 1: The Tool Execution Server (MCP) ---
+  mcp-server:
+    build: .
+    container_name: kali_mcp
+    # Host 0.0.0.0 is crucial for Docker networking to work
+    command: python3 kali_mcp_server.py --port 5000 --host 0.0.0.0
+    ports:
+      - "5000:5000"
+    environment:
+      - MCP_PORT=5000
+    # Save scan results to your local 'data' folder
+    volumes:
+      - ./data:/app/data
+    networks:
+      - agent_mesh
+    # RESOURCE LIMITS (Critical for t3.small)
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 900M
+        reservations:
+          memory: 200M
+
+  # --- Service 2: The AI Gateway & Planner ---
+  agent-gateway:
+    build: .
+    container_name: kali_gateway
+    depends_on:
+      - mcp-server
+    command: python3 main_mesh_gateway.py
+    ports:
+      - "8000:8000" # Exposed to Internet (Postman)
+    environment:
+      # MUST match the service name 'mcp-server' above
+      - MCP_SERVER_URL=http://mcp-server:5000/mcp
+      # Pass API Key from your host environment
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+    volumes:
+      - ./data:/app/data
+    networks:
+      - agent_mesh
+    # Lighter resource limits for the logic agent
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 600M
+
+networks:
+  agent_mesh:
+    driver: bridge
