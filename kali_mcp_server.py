@@ -201,7 +201,6 @@ def tool_osint_discovery(args):
         "sherlock (Username availability)",
         "theHarvester (Emails, subdomains, IPs)",
         "spiderfoot (Automated OSINT)",
-        "recon_ng (Modular OSINT framework)",
         "blockchair (Crypto address/transaction lookup)",
         "dehashed (Breach data search)"
     ]
@@ -286,38 +285,6 @@ def tool_theharvester(args):
     source = args.get("source", "all")
     command = f"theHarvester -d {domain} -l {limit} -b {source}"
     return execute_command(command)
-
-@register("recon_ng_scan", "Run Recon-ng modules via resource script", {
-    "type": "object",
-    "properties": {
-        "target": {"type": "string", "description": "Target domain or entity"},
-        "modules": {"type": "string", "description": "Comma-separated list of modules to run (default: recon/domains-hosts/hackertarget)", "default": "recon/domains-hosts/hackertarget"}
-    },
-    "required": ["target"]
-})
-def tool_recon_ng(args):
-    target = args.get("target")
-    modules = args.get("modules", "recon/domains-hosts/hackertarget")
-    
-    # Create a temporary resource script
-    rc_content = f"workspaces select default\\n"
-    for module in modules.split(","):
-        module = module.strip()
-        rc_content += f"modules load {module}\\n"
-        rc_content += f"options set SOURCE {target}\\n"
-        rc_content += f"run\\n"
-    rc_content += "show hosts\\n"
-    rc_content += "exit\\n"
-    
-    rc_file = "/tmp/mcp_recon.rc"
-    try:
-        with open(rc_file, "w") as f:
-            f.write(rc_content)
-    except Exception as e:
-        return {"error": f"Failed to write RC file: {e}", "success": False}
-        
-    # Execute recon-ng with the resource file
-    return execute_command(f"recon-ng -r {rc_file} --no-analytics")
 
 @register("blockchair_lookup", "Crypto wallet/transaction lookup via Blockchair", {
     "type": "object",

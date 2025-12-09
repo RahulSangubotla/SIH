@@ -13,7 +13,7 @@ from planning_agent import PlanningAgent
 # --- CONFIGURATION ---
 # TODO: PASTE YOUR GEMINI API KEY HERE
 # NOTE: In a real environment, use a secret manager, not hardcoding.
-os.environ["GEMINI_API_KEY"] = "AIzaSyAm_Ddd3sl_pqaY2ExvO0x46P7pDoIYTzc"
+os.environ["GEMINI_API_KEY"] = "AIzaSyC3ktpQyXuGOaHbUxPqqNccnS5rc6oHMVU"
 A2A_PORT = 8000
 
 # Setup
