@@ -1,7 +1,9 @@
 # planning_agent.py
 import json
 import logging
-import google.generativeai as genai
+import os
+from anthropic import Anthropic
+from config import Config
 from execution_agent import ExecutionAgent
 from wallet_validator import validate_wallet
 
@@ -18,7 +20,13 @@ class PlanningAgent:
     def __init__(self, executor_agent: ExecutionAgent):
         self.executor = executor_agent
         self.tools_config = self.executor.get_tools_config()
-        self.model = genai.GenerativeModel('gemini-2.5-flash')
+        
+        if not Config.ANTHROPIC_API_KEY:
+            raise ValueError("ANTHROPIC_API_KEY not found in configuration")
+            
+        self.client = Anthropic(
+            api_key=Config.ANTHROPIC_API_KEY
+        )
         logger.info("PlanningAgent initialized (Plan-Execute-Synthesize Mode).")
 
     def create_plan(self, task: str) -> list:
@@ -60,8 +68,14 @@ class PlanningAgent:
         Do not include markdown formatting like ```json. Return ONLY the JSON string.
         """
         try:
-            response = self.model.generate_content(prompt)
-            text = response.text.strip()
+            response = self.client.messages.create(
+                model=Config.CLAUDE_MODEL,
+                max_tokens=Config.MAX_TOKENS_PLANNING,
+                messages=[
+                    {"role": "user", "content": prompt}
+                ]
+            )
+            text = response.content[0].text.strip()
             # Cleanup potential markdown
             if text.startswith("```"):
                 text = text.split("\n", 1)[1]
@@ -127,8 +141,14 @@ class PlanningAgent:
         6. Return the report in Markdown format.
         """
         try:
-            response = self.model.generate_content(prompt)
-            return response.text
+            response = self.client.messages.create(
+                model=Config.CLAUDE_MODEL,
+                max_tokens=Config.MAX_TOKENS_SYNTHESIS,
+                messages=[
+                    {"role": "user", "content": prompt}
+                ]
+            )
+            return response.content[0].text
         except Exception as e:
             logger.error(f"Synthesis failed: {e}")
             return "Error generating final report."
@@ -148,8 +168,14 @@ class PlanningAgent:
         }}
         """
         try:
-            response = self.model.generate_content(prompt)
-            text = response.text.replace("```json", "").replace("```", "").strip()
+            response = self.client.messages.create(
+                model=Config.CLAUDE_MODEL,
+                max_tokens=Config.MAX_TOKENS_ANALYSIS,
+                messages=[
+                    {"role": "user", "content": prompt}
+                ]
+            )
+            text = response.content[0].text.replace("```json", "").replace("```", "").strip()
             return json.loads(text)
         except:
             return {"target": "", "type": "OTHER"}

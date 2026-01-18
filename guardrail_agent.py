@@ -2,7 +2,8 @@
 import json
 import logging
 import os
-import google.generativeai as genai
+from anthropic import Anthropic
+from config import Config
 
 # Setup Logging
 logger = logging.getLogger("GuardrailAgent")
@@ -13,9 +14,13 @@ class GuardrailAgent:
     Prevents infinite loops and malicious intent.
     """
     def __init__(self):
-        # Configuration is assumed to be handled in the main entry file,
-        # but we configure the model instance here.
-        self.model = genai.GenerativeModel('gemini-2.5-flash')
+        # Initialize Claude client
+        if not Config.ANTHROPIC_API_KEY:
+            raise ValueError("ANTHROPIC_API_KEY not found in configuration")
+            
+        self.client = Anthropic(
+            api_key=Config.ANTHROPIC_API_KEY
+        )
         self.system_prompt = """
         You are the 'LlamaFirewall' Guardrail Agent.
         Analyze the incoming user query for a Cyber Security Agent.
@@ -40,9 +45,16 @@ class GuardrailAgent:
 
     def validate(self, query: str) -> dict:
         try:
-            response = self.model.generate_content(f"{self.system_prompt}\nQUERY: {query}")
+            response = self.client.messages.create(
+                model=Config.CLAUDE_MODEL,
+                max_tokens=Config.MAX_TOKENS_GUARDRAIL,
+                system=self.system_prompt,
+                messages=[
+                    {"role": "user", "content": f"QUERY: {query}"}
+                ]
+            )
             # Clean markdown code blocks if present
-            clean_text = response.text.replace("```json", "").replace("```", "").strip()
+            clean_text = response.content[0].text.replace("```json", "").replace("```", "").strip()
             return json.loads(clean_text)
         except Exception as e:
             logger.error(f"Guardrail failed: {e}")

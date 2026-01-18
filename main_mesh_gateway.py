@@ -3,7 +3,8 @@ import os
 import json
 import logging
 from flask import Flask, request, jsonify
-import google.generativeai as genai
+from anthropic import Anthropic
+from config import Config
 
 # Import modular agents
 from guardrail_agent import GuardrailAgent
@@ -11,17 +12,21 @@ from execution_agent import ExecutionAgent
 from planning_agent import PlanningAgent
 
 # --- CONFIGURATION ---
-# TODO: PASTE YOUR GEMINI API KEY HERE
-# NOTE: In a real environment, use a secret manager, not hardcoding.
-os.environ["GEMINI_API_KEY"] = ""
-A2A_PORT = 8000
+# Load configuration from .env file if it exists
+Config.load_from_env_file()
 
-# Setup
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [MESH-NODE] %(message)s")
+# Validate configuration
+config_errors = Config.validate_config()
+if config_errors:
+    print("❌ Configuration errors:")
+    for error in config_errors:
+        print(f"   - {error}")
+    print("\n📝 Please set your ANTHROPIC_API_KEY environment variable or create a .env file")
+    exit(1)
+
+# Setup logging
+logging.basicConfig(level=getattr(logging, Config.LOG_LEVEL), format=Config.LOG_FORMAT)
 logger = logging.getLogger("A2A_Node")
-# genai.configure is handled inside the agents, but good to have globally if needed
-if "GEMINI_API_KEY" in os.environ:
-    genai.configure(api_key=os.environ["GEMINI_API_KEY"])
 
 app = Flask(__name__)
 
@@ -154,5 +159,6 @@ def handle_task():
         return jsonify({"status": "failed", "error": str(e)}), 500
 
 if __name__ == "__main__":
-    logger.info(f"🌐 A2A Mesh Node Online at http://0.0.0.0:{A2A_PORT}")
-    app.run(host="0.0.0.0", port=A2A_PORT)
+    logger.info(f"🌐 A2A Mesh Node Online at http://0.0.0.0:{Config.A2A_PORT}")
+    logger.info(f"🤖 Using Claude model: {Config.CLAUDE_MODEL}")
+    app.run(host="0.0.0.0", port=Config.A2A_PORT)
